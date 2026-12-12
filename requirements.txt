@@ -1,0 +1,7 @@
+streamlit
+supabase
+pandas
+plotly
+openpyxl
+streamlit-calendar
+python-dotenv
