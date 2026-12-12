@@ -123,7 +123,7 @@ def show_stats_page():
                 "Nota Media": cat_mean,
             })
         df_summary = pd.DataFrame(summary_rows)
-        st.dataframe(df_summary, use_container_width=True)
+        st.dataframe(df_summary, width="stretch")
     else:
         st.info("No hay categorías activas.")
 
@@ -157,7 +157,7 @@ def show_stats_page():
 
                 st.markdown(f"**Tareas y exámenes de '{selected_archived_cat}':**")
                 display_cols = [c for c in ["name", "deadline", "completed_date", "grade", "state"] if c in cat_hist_df.columns]
-                st.dataframe(cat_hist_df[display_cols], use_container_width=True)
+                st.dataframe(cat_hist_df[display_cols], width="stretch")
         else:
             st.info("No hay asignaturas archivadas todavía.")
     else:
@@ -174,7 +174,7 @@ def show_stats_page():
             counts = df_total["category"].value_counts().reset_index()
             counts.columns = ["Categoría", "Cantidad"]
             fig_bar = px.bar(counts, x="Cantidad", y="Categoría", orientation="h", color="Categoría")
-            st.plotly_chart(fig_bar, use_container_width=True)
+            st.plotly_chart(fig_bar, width="stretch")
         else:
             st.info("Sin datos.")
 
@@ -193,7 +193,8 @@ def show_stats_page():
             daily_counts = daily_counts.sort_values("Fecha")
 
             fig_line = px.line(daily_counts, x="Fecha", y="Tareas", markers=True)
-            st.plotly_chart(fig_line, use_container_width=True)
+            fig_line.update_xaxes(dtick=86400000, tickformat="%d/%m")
+            st.plotly_chart(fig_line, width="stretch")
         else:
             st.warning("No hay datos históricos con fecha (empieza a completar tareas hoy para ver la línea).")
 
@@ -201,7 +202,7 @@ def show_stats_page():
     st.subheader("Histórico de Exámenes y Finales")
     if not exams_done.empty:
         ex_cols = [c for c in ["name", "category", "deadline", "completed_date", "grade"] if c in exams_done.columns]
-        st.dataframe(exams_done[ex_cols], use_container_width=True)
+        st.dataframe(exams_done[ex_cols], width="stretch")
     else:
         st.info("Aún no has completado exámenes o finales.")
 

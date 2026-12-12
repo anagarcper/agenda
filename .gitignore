@@ -225,3 +225,5 @@ __marimo__/
 # Local databases
 *.db
 *.sqlite*
+opencode.json
+agendaLocal.py
