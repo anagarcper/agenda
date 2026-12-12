@@ -59,6 +59,18 @@ def update_task_state(task_id, state):
     get_supabase().table("tasks").update(payload).eq("id", task_id).execute()
 
 
+def update_exam_grade(task_id: int, grade: float | None):
+    payload = {"grade": float(grade) if grade is not None else None}
+    if grade is not None:
+        payload["state"] = "hecho"
+        # Check if completed_date is already set or set it now only if missing
+        res = get_supabase().table("tasks").select("completed_date").eq("id", task_id).execute()
+        existing_completed = res.data[0].get("completed_date") if res.data else None
+        if not existing_completed:
+            payload["completed_date"] = datetime.now(timezone.utc).isoformat()
+    get_supabase().table("tasks").update(payload).eq("id", task_id).execute()
+
+
 def delete_task(task_id):
     get_supabase().table("tasks").delete().eq("id", task_id).execute()
 
@@ -81,6 +93,11 @@ def get_tasks(include_done=False):
 
 def get_tasks_history():
     res = get_supabase().table("tasks_history").select("*").execute()
+    return res.data or []
+
+
+def get_history_tasks() -> list[dict]:
+    res = get_supabase().table("tasks_history").select("*").order("archived_date", desc=True).execute()
     return res.data or []
 
 

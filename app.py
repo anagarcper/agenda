@@ -15,7 +15,9 @@ from db import (
     get_categories,
     get_tasks,
     get_tasks_history,
+    get_history_tasks,
     update_task_state,
+    update_exam_grade,
 )
 
 # --- Page Config & CSS ---
@@ -50,13 +52,20 @@ def show_stats_page():
     st.header("📊 Estadísticas y Progreso")
 
     df_active = pd.DataFrame(get_tasks(include_done=True))
-    df_history = pd.DataFrame(get_tasks_history())
+    df_history = pd.DataFrame(get_history_tasks())
 
-    cols = ["name", "category", "state", "color", "completed_date", "deadline"]
+    cols = ["name", "category", "state", "color", "completed_date", "deadline", "grade"]
     frames = []
     if not df_active.empty:
+        # ensure grade exists in df
+        for col in cols:
+            if col not in df_active.columns:
+                df_active[col] = None
         frames.append(df_active[cols])
     if not df_history.empty:
+        for col in cols:
+            if col not in df_history.columns:
+                df_history[col] = None
         frames.append(df_history[cols])
 
     if frames:
@@ -72,7 +81,11 @@ def show_stats_page():
     exams_done = completed_tasks[completed_tasks["color"].isin(["examen", "final"])]
     count_exams = len(exams_done)
 
-    kpi1, kpi2, kpi3 = st.columns(3)
+    # Global grade mean
+    grades_series = pd.to_numeric(df_total["grade"], errors="coerce").dropna()
+    mean_grade = round(grades_series.mean(), 2) if not grades_series.empty else "N/A"
+
+    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
     kpi1.metric("Tareas Completadas", count_completed)
     kpi2.metric("Exámenes/Finales Superados", count_exams)
 
@@ -81,6 +94,74 @@ def show_stats_page():
         kpi3.metric("Tasa de Éxito", f"{rate}%")
     else:
         kpi3.metric("Tasa de Éxito", "0%")
+
+    kpi4.metric("Nota Media Global", str(mean_grade))
+
+    st.markdown("---")
+
+    # --- RESUMEN DE CATEGORÍAS ACTIVAS ---
+    st.subheader("Resumen de Categorías Activas")
+    active_categories = get_categories()
+    if active_categories:
+        summary_rows = []
+        for cat in active_categories:
+            cat_df = df_active[df_active["category"] == cat] if not df_active.empty else pd.DataFrame(columns=cols)
+            pendientes = len(cat_df[cat_df["state"] != "hecho"]) if not cat_df.empty else 0
+            completadas = len(cat_df[cat_df["state"] == "hecho"]) if not cat_df.empty else 0
+            
+            cat_completed_exams = cat_df[(cat_df["state"] == "hecho") & (cat_df["color"].isin(["examen", "final"]))] if not cat_df.empty else pd.DataFrame(columns=cols)
+            exam_realizados = len(cat_completed_exams)
+            
+            cat_grades = pd.to_numeric(cat_df["grade"], errors="coerce").dropna() if not cat_df.empty else pd.Series(dtype=float)
+            cat_mean = round(cat_grades.mean(), 2) if not cat_grades.empty else "-"
+            
+            summary_rows.append({
+                "Categoría": cat,
+                "Pendientes": pendientes,
+                "Completadas": completadas,
+                "Exámenes Realizados": exam_realizados,
+                "Nota Media": cat_mean,
+            })
+        df_summary = pd.DataFrame(summary_rows)
+        st.dataframe(df_summary, use_container_width=True)
+    else:
+        st.info("No hay categorías activas.")
+
+    st.markdown("---")
+
+    # --- ASIGNATURAS TERMINADAS / ARCHIVADAS ---
+    st.subheader("Asignaturas Terminadas / Archivadas")
+    history_tasks_raw = get_history_tasks()
+    if history_tasks_raw:
+        df_hist_full = pd.DataFrame(history_tasks_raw)
+        # Ensure category column exists
+        if "category" in df_hist_full.columns:
+            archived_categories = df_hist_full["category"].dropna().unique().tolist()
+        else:
+            archived_categories = []
+
+        if archived_categories:
+            selected_archived_cat = st.selectbox("Consultar asignatura archivada", options=archived_categories)
+            if selected_archived_cat:
+                cat_hist_df = df_hist_full[df_hist_full["category"] == selected_archived_cat]
+                hist_completed = len(cat_hist_df[cat_hist_df["state"] == "hecho"])
+                hist_exams = len(cat_hist_df[(cat_hist_df["state"] == "hecho") & (cat_hist_df["color"].isin(["examen", "final"]))])
+                
+                cat_hist_grades = pd.to_numeric(cat_hist_df["grade"], errors="coerce").dropna()
+                cat_hist_mean = round(cat_hist_grades.mean(), 2) if not cat_hist_grades.empty else "N/A"
+
+                hkpi1, hkpi2, hkpi3 = st.columns(3)
+                hkpi1.metric("Tareas Completadas", hist_completed)
+                hkpi2.metric("Exámenes Realizados", hist_exams)
+                hkpi3.metric("Nota Media", str(cat_hist_mean))
+
+                st.markdown(f"**Tareas y exámenes de '{selected_archived_cat}':**")
+                display_cols = [c for c in ["name", "deadline", "completed_date", "grade", "state"] if c in cat_hist_df.columns]
+                st.dataframe(cat_hist_df[display_cols], use_container_width=True)
+        else:
+            st.info("No hay asignaturas archivadas todavía.")
+    else:
+        st.info("No hay asignaturas archivadas todavía.")
 
     st.markdown("---")
 
@@ -119,7 +200,8 @@ def show_stats_page():
     # --- TABLA DE EXÁMENES PASADOS ---
     st.subheader("Histórico de Exámenes y Finales")
     if not exams_done.empty:
-        st.dataframe(exams_done[["name", "category", "deadline", "completed_date"]], use_container_width=True)
+        ex_cols = [c for c in ["name", "category", "deadline", "completed_date", "grade"] if c in exams_done.columns]
+        st.dataframe(exams_done[ex_cols], use_container_width=True)
     else:
         st.info("Aún no has completado exámenes o finales.")
 
@@ -256,6 +338,9 @@ def mostrar_tarea(r, s, e):  # r: row, s: shows category, e: its an exam/final
         else:
             fecha_cute = ""
 
+        grade_val = r.get("grade")
+        grade_str = f" &nbsp;&nbsp; <b>Nota: {grade_val}</b>" if grade_val is not None else ""
+
         if f"show_info_{r['id']}" not in st.session_state:
             st.session_state[f"show_info_{r['id']}"] = False
 
@@ -263,7 +348,7 @@ def mostrar_tarea(r, s, e):  # r: row, s: shows category, e: its an exam/final
             c1.markdown(
                 f"""
                 <div style="background-color:{bgcolor}; padding:10px; border-radius:10px; margin-bottom:5px">
-                    <b>{r['name']}  &nbsp;&nbsp; {fecha_cute} </b>
+                    <b>{r['name']}  &nbsp;&nbsp; {fecha_cute} </b> {grade_str}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -272,7 +357,7 @@ def mostrar_tarea(r, s, e):  # r: row, s: shows category, e: its an exam/final
             c1.markdown(
                 f"""
                 <div style="background-color:{bgcolor}; padding:10px; border-radius:10px; margin-bottom:5px">
-                    <b>{r['name']}</b>  &nbsp;&nbsp; {r['category']} &nbsp;&nbsp;&nbsp;&nbsp; <b>{fecha_cute}</b>
+                    <b>{r['name']}</b>  &nbsp;&nbsp; {r['category']} &nbsp;&nbsp;&nbsp;&nbsp; <b>{fecha_cute}</b> {grade_str}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -304,9 +389,25 @@ def mostrar_tarea(r, s, e):  # r: row, s: shows category, e: its an exam/final
                 else:
                     new_dl_val = None
 
+                new_grade = None
+                save_grade = False
+                if r["display_color"] in ["examen", "final"]:
+                    current_grade = float(r["grade"]) if r.get("grade") is not None else 0.0
+                    has_existing_grade = r.get("grade") is not None
+                    save_grade = st.checkbox("Guardar nota", value=has_existing_grade)
+                    new_grade = st.number_input(
+                        "Nota (0-10, dejar en 0 si sin evaluar)",
+                        min_value=0.0,
+                        max_value=10.0,
+                        step=0.1,
+                        value=current_grade,
+                    )
+
                 submitted = st.form_submit_button("Guardar cambios")
                 if submitted:
                     edit_task(r["id"], new_name.strip(), new_cat, new_dl_val)
+                    if r["display_color"] in ["examen", "final"]:
+                        update_exam_grade(r["id"], new_grade if save_grade else None)
                     st.success("Tarea actualizada")
                     st.session_state[f"show_edit_{r['id']}"] = False
                     st.rerun()
